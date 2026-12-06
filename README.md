@@ -2,7 +2,9 @@
 
 Code, evaluation scripts, CSV metrics, and figures for PushT world-model pretraining and 1-step autoregressive rollout distillation (`Wan2.1` `16×28×28` latents, `8`-layer `512`-d DiT).
 
-Related RL policy repository (uses single-frame `TF-DMD2` as fixed imagination backbone): `Fistre/dreamer4-pusht`.
+- **ModelScope Checkpoints (`15` weights across all stages):** [https://modelscope.cn/models/fistre/pusht-world-model](https://modelscope.cn/models/fistre/pusht-world-model)
+- **ModelScope Training & Evaluation Dataset:** [https://modelscope.cn/datasets/fistre/dreamer4-pusht-data](https://modelscope.cn/datasets/fistre/dreamer4-pusht-data)
+- **Companion Closed-Loop Imagination RL Repo:** [https://github.com/Fistre/dreamer4-pusht](https://github.com/Fistre/dreamer4-pusht)
 
 ---
 
@@ -23,6 +25,22 @@ Related RL policy repository (uses single-frame `TF-DMD2` as fixed imagination b
 - `agent/` — Frozen visual probe (`AgentTeacher`) and RGB T-block / Pusher geometry evaluator (`agent/rgb_metrics.py`).
 - `results/` — Complete CSV tables across all 56 evaluated checkpoints (`all_32step_history.csv`, `world_distill_ablations.csv`, `anchored_sgf_plus_clean_drift.csv`, `world_gradient_conflict.csv`, `world_model_trajectories.csv`) and plotting script (`plot_world_ablations.py`).
 - `docs/` — Diagnostic plots and decoded RGB rollout galleries.
+
+---
+
+## Weights & Dataset Download (ModelScope)
+
+All `15` checkpoints (`selected_fm.pt`, `bi_teacher.pt`, `selected_agent.pt`, `tf_dmd2_s0500.pt`, `tf_cd_s4000.pt`, `A0_sf_frozen_ctx_s{0750,1000}.pt`, `A3_sgf_plus_s{0500,1000}.pt`, `B1_sgf_plus_kv_anchor_s{0750,1000}.pt`, `B2_sgf_plus_gt_fm_anchor_s{0750,1000}.pt`, and `B3_sgf_plus_func_fm_anchor_s{0750,1000}.pt`) are published with SHA-256 checksums:
+
+```bash
+# 1. Download world-model checkpoints (~3.4 GB)
+ms download fistre/pusht-world-model --repo-type model --local-dir downloads/pusht-world-model
+(cd downloads/pusht-world-model && sha256sum -c RELEASE_SHA256SUMS)
+
+# 2. Download archived PushT latents, labels & multi-view training inputs
+ms download fistre/dreamer4-pusht-data pusht-training-inputs.tar.zst train_views.tar.zst RELEASE_SHA256SUMS --repo-type dataset --local-dir downloads/data
+(cd downloads/data && sha256sum -c RELEASE_SHA256SUMS)
+```
 
 ---
 
@@ -155,7 +173,7 @@ Full 56-checkpoint metrics are archived in `results/all_32step_history.csv`, `re
 
 ## Diagnostic & Gallery Figures
 
-- Clean-frame encoder anchoring (`kv_norm`, `gt_fm`, `func_fm`) quantitative dashboard & RGB gallery: `docs/anchored_sgf_plus_ablation_dashboard.png`, `docs/anchored_sgf_plus_step32_step64_gallery.png`
+- Clean-frame encoder anchoring (`kv_norm`, `gt_fm`, `func_fm`) mechanism, quantitative dashboard & RGB gallery: `docs/gt_fm_vs_func_fm_mechanism.png`, `docs/anchored_sgf_plus_ablation_dashboard.png`, `docs/anchored_sgf_plus_step32_step64_gallery.png`
 - Role-gradient conflict (`105.1 deg` attention / `96.2 deg` FFN at step 0) & 32-step / 64-step curves: `docs/world_sgf_plus.png`, `docs/a0_vs_a3_dashboard.png`, `docs/rollout64_extrapolation_dashboard.png`
 - Decoded RGB galleries at step 32 and step 64: `docs/a0_vs_a3_step32_rgb_gallery.png`, `docs/rollout64_step64_rgb_gallery.png`
 - Implementation bugs caught & fixed (`[0.02, 0.98]` teacher boundary clamp, `5:1` critic updates, `torch.autocast` `cache_enabled` + `no_grad` weight caching, and `bf16` / `K-V` variance / gradient-ratio pre-flight audit for anchored `SGF+`): `docs/teacher_ode_clamp_check.png`, `docs/dmd_root_cause_bugs.png`, `docs/autocast_bug_forensic_and_live_h4.png`, `docs/anchored_sgf_plus_preflight_audit.png`
