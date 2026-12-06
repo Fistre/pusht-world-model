@@ -21,7 +21,7 @@ Related RL policy repository (uses single-frame `TF-DMD2` as fixed imagination b
   - `world/eval_rollouts.py` — Unified evaluator for Clean-Frame Encoder Drift, Held-out `H8` (`95` windows), `32`-step blind rollout (`32` windows), and `64`-step (`2x` training horizon) extrapolation (`64` windows).
   - `world/test_training.py`, `world/test_sfdmd.py` — Unit tests for boundary alignment, gradient isolation, `SGF+` routing, `TF-dCM`, and encoder anchoring.
 - `agent/` — Frozen visual probe (`AgentTeacher`) and RGB T-block / Pusher geometry evaluator (`agent/rgb_metrics.py`).
-- `results/` — Complete CSV tables across all 44 evaluated checkpoints (`all_32step_history.csv`, `world_distill_ablations.csv`, `world_gradient_conflict.csv`, `world_model_trajectories.csv`) and plotting script (`plot_world_ablations.py`).
+- `results/` — Complete CSV tables across all 56 evaluated checkpoints (`all_32step_history.csv`, `world_distill_ablations.csv`, `anchored_sgf_plus_clean_drift.csv`, `world_gradient_conflict.csv`, `world_model_trajectories.csv`) and plotting script (`plot_world_ablations.py`).
 - `docs/` — Diagnostic plots and decoded RGB rollout galleries.
 
 ---
@@ -109,7 +109,7 @@ python -m world.eval_rollouts \
 
 ## Summary of Ablation Results
 
-Full 44-checkpoint metrics are archived in `results/all_32step_history.csv` and `results/world_distill_ablations.csv`.
+Full 56-checkpoint metrics are archived in `results/all_32step_history.csv`, `results/world_distill_ablations.csv`, and `results/anchored_sgf_plus_clean_drift.csv`.
 
 ### 32-Step Open-Loop Rollout (`n = 32` held-out test episodes)
 
@@ -124,9 +124,15 @@ Full 44-checkpoint metrics are archived in `results/all_32step_history.csv` and 
 | `FM Teacher (8-NFE)` | 8 | Frozen FM | 95 | 5.30 | 29 | 3 | 0.466 | 12.80 | 8.07 | 37.8 | 0.0141 |
 | `A0: Full-Param SF-DMD (s750)` | 1 | Frozen FM | 95 | 5.32 | 30 | 2 | 0.472 | 11.35 | 7.88 | 12.8 | 0.0141 |
 | `A0: Full-Param SF-DMD (s1000)` | 1 | Frozen FM | 95 | 4.90 | 30 | 2 | 0.461 | 10.61 | 8.56 | 18.0 | 0.0147 |
-| `A3: SGF+ (s500)` | 1 | Trainable Decoupled | 95 | 4.19 | **32** | **0** | 0.480 | 11.94 | 6.82 | 22.0 | **0.0138** |
-| `A3: SGF+ (s750)` | 1 | Trainable Decoupled | 95 | 4.46 | 31 | 1 | **0.488** | 11.50 | 7.84 | 13.5 | 0.0139 |
-| `A3: SGF+ (s1000)` | 1 | Trainable Decoupled | 95 | 4.79 | 31 | 1 | 0.463 | 13.09 | 9.13 | 16.1 | 0.0151 |
+| `A3: Unanchored SGF+ (s500)` | 1 | Trainable Decoupled | 95 | 4.19 | **32** | **0** | 0.480 | 11.94 | 6.82 | 22.0 | 0.0138 |
+| `A3: Unanchored SGF+ (s750)` | 1 | Trainable Decoupled | 95 | 4.46 | 31 | 1 | 0.488 | 11.50 | 7.84 | 13.5 | 0.0139 |
+| `A3: Unanchored SGF+ (s1000)` | 1 | Trainable Decoupled | 95 | 4.79 | 31 | 1 | 0.463 | 13.09 | 9.13 | 16.1 | 0.0151 |
+| `B1: SGF+ + KV Anchor (s500)` | 1 | KV-Anchored | 95 | 4.50 | 30 | 2 | 0.482 | 10.83 | 7.06 | 18.4 | **0.0134** |
+| `B1: SGF+ + KV Anchor (s1000)` | 1 | KV-Anchored | 95 | 4.36 | **32** | **0** | 0.460 | 11.89 | 9.17 | 15.0 | 0.0150 |
+| `B2: SGF+ + GT-FM Anchor (s750)` | 1 | GT-FM-Anchored | 95 | **3.87** | 30 | 2 | **0.498** | **9.69** | 8.20 | 13.8 | 0.0136 |
+| `B2: SGF+ + GT-FM Anchor (s1000)` | 1 | GT-FM-Anchored | 95 | 3.94 | 31 | 1 | **0.498** | 11.58 | 7.56 | 9.2 | **0.0135** |
+| `B3: SGF+ + Func-FM Anchor (s750)` | 1 | Func-FM-Anchored | 95 | 4.04 | **32** | **0** | 0.491 | 10.94 | 8.03 | 18.8 | 0.0139 |
+| `B3: SGF+ + Func-FM Anchor (s1000)` | 1 | Func-FM-Anchored | 95 | 4.16 | **32** | **0** | 0.492 | 11.30 | 8.46 | **6.8** | 0.0138 |
 
 ### 64-Step Out-of-Horizon Extrapolation (`n = 64` test episodes, `2x` the 32-step training horizon)
 
@@ -134,22 +140,29 @@ Full 44-checkpoint metrics are archived in `results/all_32step_history.csv` and 
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
 | `TF-DMD2 (s500)` | 1 | 56 | 45 | 30 | 16 | 14 | 50 | 0.164 | 29.66 | 66.2 | 0.0322 |
 | `FM Teacher (8-NFE)` | 8 | 62 | 57 | 47 | 44 | 36 | 27 | 0.333 | 21.45 | 48.3 | 0.0189 |
-| `A0: SF-DMD (s750)` | 1 | 63 | 62 | 61 | 63 | 61 | 3 | **0.453** | **14.73** | 26.7 | **0.0160** |
+| `A0: SF-DMD (s750)` | 1 | 63 | 62 | 61 | 63 | 61 | 3 | 0.453 | 14.73 | 26.7 | 0.0160 |
 | `A0: SF-DMD (s1000)` | 1 | 62 | 62 | 62 | 64 | 62 | 2 | 0.442 | 15.49 | 23.3 | 0.0166 |
-| `A3: SGF+ (s750)` | 1 | 64 | 64 | 64 | 64 | 63 | 1 | 0.440 | 16.19 | 25.0 | 0.0169 |
-| `A3: SGF+ (s1000)` | 1 | **64** | **64** | **64** | **64** | **64** | **0** | 0.443 | 17.01 | 26.8 | 0.0169 |
+| `A3: Unanchored SGF+ (s750)` | 1 | 64 | 64 | 64 | 64 | 63 | 1 | 0.440 | 16.19 | 25.0 | 0.0169 |
+| `A3: Unanchored SGF+ (s1000)` | 1 | **64** | **64** | **64** | **64** | **64** | **0** | 0.443 | 17.01 | 26.8 | 0.0169 |
+| `B1: SGF+ + KV Anchor (s750)` | 1 | 62 | 63 | 61 | 63 | 63 | 1 | 0.481 | 15.12 | **20.5** | 0.0157 |
+| `B1: SGF+ + KV Anchor (s1000)` | 1 | 64 | 64 | 63 | 61 | 60 | 4 | 0.468 | 17.02 | 24.2 | 0.0163 |
+| `B2: SGF+ + GT-FM Anchor (s750)` | 1 | 63 | 63 | 63 | 63 | 60 | 4 | **0.500** | 15.84 | 22.8 | 0.0156 |
+| `B2: SGF+ + GT-FM Anchor (s1000)` | 1 | 63 | 64 | 63 | 63 | 62 | 1 | 0.490 | 15.82 | 25.8 | **0.0156** |
+| `B3: SGF+ + Func-FM Anchor (s750)` | 1 | 63 | 63 | 63 | 61 | 61 | 3 | 0.476 | **14.22** | 22.5 | 0.0158 |
+| `B3: SGF+ + Func-FM Anchor (s1000)` | 1 | 64 | 64 | **64** | 63 | 63 | 1 | 0.475 | 15.69 | 25.7 | 0.0160 |
 
 ---
 
 ## Diagnostic & Gallery Figures
 
+- Clean-frame encoder anchoring (`kv_norm`, `gt_fm`, `func_fm`) quantitative dashboard & RGB gallery: `docs/anchored_sgf_plus_ablation_dashboard.png`, `docs/anchored_sgf_plus_step32_step64_gallery.png`
 - Role-gradient conflict (`105.1 deg` attention / `96.2 deg` FFN at step 0) & 32-step / 64-step curves: `docs/world_sgf_plus.png`, `docs/a0_vs_a3_dashboard.png`, `docs/rollout64_extrapolation_dashboard.png`
 - Decoded RGB galleries at step 32 and step 64: `docs/a0_vs_a3_step32_rgb_gallery.png`, `docs/rollout64_step64_rgb_gallery.png`
 - Implementation bugs caught & fixed (`[0.02, 0.98]` teacher boundary clamp, `5:1` critic updates, `torch.autocast` `cache_enabled` + `no_grad` weight caching, and `bf16` / `K-V` variance / gradient-ratio pre-flight audit for anchored `SGF+`): `docs/teacher_ode_clamp_check.png`, `docs/dmd_root_cause_bugs.png`, `docs/autocast_bug_forensic_and_live_h4.png`, `docs/anchored_sgf_plus_preflight_audit.png`
 
-![SGF+ Role Conflict and Extrapolation Summary](docs/world_sgf_plus.png)
+![Clean-Frame Encoder-Anchored SGF+ Dashboard](docs/anchored_sgf_plus_ablation_dashboard.png)
 
-![Step-64 Decoded RGB Extrapolation Gallery](docs/rollout64_step64_rgb_gallery.png)
+![Anchored SGF+ Step-32 & Step-64 RGB Gallery](docs/anchored_sgf_plus_step32_step64_gallery.png)
 
 ---
 
