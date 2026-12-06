@@ -1,0 +1,33 @@
+[build-system]
+requires = ["setuptools>=69"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "pusht-world-model"
+version = "0.1.0"
+description = "Action-conditioned visual world-model pretraining, few-step distillation, and long-horizon rollout fidelity ablations on PushT"
+readme = "README.md"
+requires-python = ">=3.11"
+license = {file = "LICENSE"}
+dependencies = [
+  "torch>=2.5", "numpy>=2.0", "scipy>=1.13", "gym-pusht==0.1.8",
+  "gymnasium>=0.29.1", "pymunk==6.11.1", "pygame>=2.5.2", "shapely>=2.0.3",
+  "pillow>=10", "einops>=0.8", "opencv-python>=4.9",
+]
+
+[project.optional-dependencies]
+test = ["pytest>=8"]
+plots = ["matplotlib>=3.8"]
+quality = ["lpips>=0.1.4", "torchvision>=0.20"]
+
+[tool.setuptools]
+packages = ["world", "data", "agent"]
+py-modules = ["standard_env"]
+
+[tool.setuptools.package-data]
+agent = ["LICENSE.dreamer-v4"]
+data = ["LICENSE-rcm.txt", "NOTICE"]
+
+[tool.pytest.ini_options]
+testpaths = ["world", "data"]
+pythonpath = ["."]

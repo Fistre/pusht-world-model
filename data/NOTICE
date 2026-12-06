@@ -1,0 +1,14 @@
+Wan2.1 VAE tokenizer
+
+The file wan_vae.py derives from NVlabs/rcm at
+ed3cb14dd936f92cdc9f9381af7369991509b41f:
+https://github.com/NVlabs/rcm/blob/ed3cb14dd936f92cdc9f9381af7369991509b41f/rcm/tokenizers/wan2pt1.py
+
+Copyright (c) 2025 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+Copyright 2024-2025 The Alibaba Wan Team Authors. All rights reserved.
+The Apache License 2.0 is included as LICENSE-rcm.txt.
+
+The vendored copy replaces Imaginaire I/O and distributed loading with a local
+weights-only PyTorch load and drops the optional rCM-specific wrapper. The
+batch WanVAE, including its T=1 causal cache, scale constants, and numerical
+operations, is the same as in the original experiment's tokenizer.

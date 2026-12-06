@@ -1,0 +1,2 @@
+# Install the project from its root, including plotting and verification tools.
+-e .[test,plots]

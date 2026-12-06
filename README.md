@@ -1,0 +1,158 @@
+# PushT World-Model Pretraining & Rollout Distillation Ablations
+
+Code, evaluation scripts, CSV metrics, and figures for PushT world-model pretraining and 1-step autoregressive rollout distillation (`Wan2.1` `16×28×28` latents, `8`-layer `512`-d DiT).
+
+Related RL policy repository (uses single-frame `TF-DMD2` as fixed imagination backbone): `Fistre/dreamer4-pusht`.
+
+---
+
+## Repository Layout
+
+- `data/` — PushT episode preparation, `Wan2.1` VAE encoding/decoding (`data/codec.py`), and packed `ResidentReplay` views.
+- `world/` — Pretraining, distillation, rollout ablations, and open-loop evaluation:
+  - `world/model.py` — Causal `ImageDynamics` DiT (`context(z)` at $t=0$, `velocity(kv, x_t, t, a)`).
+  - `world/train.py` — Stage 1: Single-frame Causal Flow-Matching pretraining (`t in [0.02, 0.98]`, `IDM` + `Coverage` auxiliary heads).
+  - `world/bi_model.py` — Stage 1b: 2-Frame Bidirectional Pair Flow-Matching teacher (`BidirectionalPairDynamics`, warm-started from `selected_fm.pt`).
+  - `world/distill.py` — Stage 2a: Teacher-Forcing `5:1` two-timescale `DMD2` (`TF-DMD2`).
+  - `world/cd.py` — Stage 2b: Teacher-Forcing discrete Consistency Distillation (`TF-dCM`, `N=16`, Pseudo-Huber, dual target/eval EMA).
+  - `world/sfdmd.py` — Stage 3: Windowed Self-Forcing `DMD` and `SGF+` reproduction (`arXiv:2610.10429`) across 4 gradient-routing modes (`sf_frozen_ctx`, `sf_shared_detach`, `sgf_shared_grad`, `sgf_plus`).
+  - `world/causal_sfdmd.py` — Stage 3 ablation: Self-Forcing `DMD` with single-frame causal teacher (`Skip-Bi` ablation).
+  - `world/anchored_sfdmd.py` — Stage 4: Clean-Frame Encoder-Anchored `SGF+` (`--anchor-mode {kv_norm,gt_fm,func_fm}` with gradient norm ratio cap on `context` parameters).
+  - `world/eval_rollouts.py` — Unified evaluator for Clean-Frame Encoder Drift, Held-out `H8` (`95` windows), `32`-step blind rollout (`32` windows), and `64`-step (`2x` training horizon) extrapolation (`64` windows).
+  - `world/test_training.py`, `world/test_sfdmd.py` — Unit tests for boundary alignment, gradient isolation, `SGF+` routing, `TF-dCM`, and encoder anchoring.
+- `agent/` — Frozen visual probe (`AgentTeacher`) and RGB T-block / Pusher geometry evaluator (`agent/rgb_metrics.py`).
+- `results/` — Complete CSV tables across all 44 evaluated checkpoints (`all_32step_history.csv`, `world_distill_ablations.csv`, `world_gradient_conflict.csv`, `world_model_trajectories.csv`) and plotting script (`plot_world_ablations.py`).
+- `docs/` — Diagnostic plots and decoded RGB rollout galleries.
+
+---
+
+## Reproduced Stages & Commands
+
+### 1. Flow-Matching Pretraining
+
+```bash
+# Single-frame causal Flow-Matching teacher (t in [0.02, 0.98])
+torchrun --nproc_per_node=8 -m world.train \
+  --data-dir /path/to/data_view \
+  --out-dir /path/to/fm_teacher
+
+# 2-frame bidirectional pair Flow-Matching teacher (warm-started from causal FM)
+torchrun --nproc_per_node=8 -m world.bi_model \
+  --data-dir /path/to/data_view \
+  --causal-ckpt /path/to/fm_teacher/selected_fm.pt \
+  --out-dir /path/to/bi_teacher
+```
+
+### 2. Teacher-Forcing 1-Step Distillation (`TF-DMD2` & `TF-dCM`)
+
+```bash
+# 5:1 two-timescale Teacher-Forcing DMD2
+torchrun --nproc_per_node=8 -m world.distill \
+  --data-dir /path/to/data_view \
+  --teacher-ckpt /path/to/fm_teacher/selected_fm.pt \
+  --out-dir /path/to/tf_dmd2
+
+# Teacher-Forcing discrete Consistency Distillation (TF-dCM)
+torchrun --nproc_per_node=8 -m world.cd \
+  --data-dir /path/to/data_view \
+  --teacher-ckpt /path/to/fm_teacher/selected_fm.pt \
+  --out-dir /path/to/tf_cd
+```
+
+### 3. Self-Forcing `SF-DMD` & `SGF+` Reproduction
+
+```bash
+# Mode choices: sf_frozen_ctx (A0) | sf_shared_detach | sgf_shared_grad | sgf_plus (A3)
+torchrun --nproc_per_node=4 -m world.sfdmd \
+  --mode sgf_plus \
+  --data-dir /path/to/data_view \
+  --causal-fm-ckpt /path/to/fm_teacher/selected_fm.pt \
+  --bi-fm-ckpt /path/to/bi_teacher/bi_fm_final.pt \
+  --student-init-ckpt /path/to/tf_dmd2/step_0000500.pt \
+  --out-dir /path/to/A3_sgf_plus
+```
+
+### 4. Clean-Frame Encoder-Anchored `SGF+`
+
+```bash
+# Anchor modes: kv_norm (B1) | gt_fm (B2) | func_fm (B3)
+torchrun --nproc_per_node=2 -m world.anchored_sfdmd \
+  --anchor-mode gt_fm \
+  --anchor-lambda 0.015 \
+  --anchor-max-ratio 0.5 \
+  --data-dir /path/to/data_view \
+  --causal-fm-ckpt /path/to/fm_teacher/selected_fm.pt \
+  --bi-fm-ckpt /path/to/bi_teacher/bi_fm_final.pt \
+  --student-init-ckpt /path/to/tf_dmd2/step_0000500.pt \
+  --out-dir /path/to/B2_sgf_plus_gt_fm_anchor
+```
+
+### 5. Evaluation
+
+```bash
+python -m world.eval_rollouts \
+  --spec clean_dmd2_s500=legacy_student:/path/to/step_0000500.pt \
+  --spec fm_teacher_8nfe=teacher8:/path/to/selected_fm.pt \
+  --spec A0_sf_frozen_ctx_s750=sgf_suite:/path/to/A0_sf_frozen_ctx/student_s0750.pt \
+  --spec A3_sgf_plus_s500=sgf_suite:/path/to/A3_sgf_plus/student_s0500.pt \
+  --raw-data /path/to/raw_data \
+  --data-view /path/to/data_view \
+  --agent-ckpt /path/to/selected_agent.pt \
+  --vae /path/to/Wan2.1_VAE.pth \
+  --physics /path/to/heldout_physics.npz \
+  --panel /path/to/student_validation_windows.json \
+  --horizons 32 64 \
+  --out-json results/eval_summary.json
+```
+
+---
+
+## Summary of Ablation Results
+
+Full 44-checkpoint metrics are archived in `results/all_32step_history.csv` and `results/world_distill_ablations.csv`.
+
+### 32-Step Open-Loop Rollout (`n = 32` held-out test episodes)
+
+| Model | NFE / Step | Context Writer | H8 VisT (`/95`) | H8 Cov MAE (`pp`) | R32 VisT (`/32`) | R32 Mult | R32 Mask IoU | R32 T Center (`px`) | R32 Pusher (`px`) | R32 Angle (`deg`) | R32 Latent MSE |
+|---|---:|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| `TF-DMD2 (s500)` | 1 | Frozen FM | 91 | 5.56 | 15 | 17 | 0.314 | 15.64 | 7.83 | 26.4 | 0.0196 |
+| `TF-dCM (s4000)` | 1 | Frozen FM | 92 | 6.03 | 15 | 17 | 0.274 | 17.44 | 10.23 | 55.6 | 0.0192 |
+| `SF-DMD AdaLN-only (s1000)` | 1 | Frozen FM | 92 | 5.33 | 20 | 12 | 0.346 | 13.49 | 10.33 | 37.4 | 0.0184 |
+| `SF-DMD AdaLN-only Sharp (s1250)` | 1 | Frozen FM | 94 | 6.67 | 24 | 8 | 0.347 | 15.74 | 11.20 | 23.4 | 0.0183 |
+| `SF-DMD Skip-CD (s1000)` | 1 | Frozen FM | 92 | 4.15 | 15 | 17 | 0.390 | 5.03 | 6.74 | 22.6 | 0.0151 |
+| `SF-DMD Skip-Bi (s1000)` | 1 | Frozen FM | 92 | 6.16 | 17 | 15 | 0.273 | 15.30 | 10.10 | 65.0 | 0.0189 |
+| `FM Teacher (8-NFE)` | 8 | Frozen FM | 95 | 5.30 | 29 | 3 | 0.466 | 12.80 | 8.07 | 37.8 | 0.0141 |
+| `A0: Full-Param SF-DMD (s750)` | 1 | Frozen FM | 95 | 5.32 | 30 | 2 | 0.472 | 11.35 | 7.88 | 12.8 | 0.0141 |
+| `A0: Full-Param SF-DMD (s1000)` | 1 | Frozen FM | 95 | 4.90 | 30 | 2 | 0.461 | 10.61 | 8.56 | 18.0 | 0.0147 |
+| `A3: SGF+ (s500)` | 1 | Trainable Decoupled | 95 | 4.19 | **32** | **0** | 0.480 | 11.94 | 6.82 | 22.0 | **0.0138** |
+| `A3: SGF+ (s750)` | 1 | Trainable Decoupled | 95 | 4.46 | 31 | 1 | **0.488** | 11.50 | 7.84 | 13.5 | 0.0139 |
+| `A3: SGF+ (s1000)` | 1 | Trainable Decoupled | 95 | 4.79 | 31 | 1 | 0.463 | 13.09 | 9.13 | 16.1 | 0.0151 |
+
+### 64-Step Out-of-Horizon Extrapolation (`n = 64` test episodes, `2x` the 32-step training horizon)
+
+| Model | NFE / Step | VisT `@8` | VisT `@16` | VisT `@32` | VisT `@48` | VisT `@64` (`/64`) | Mult `@64` | Mask IoU `@64` | T Center `@64` (`px`) | Angle `@64` (`deg`) | Latent MSE `@64` |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| `TF-DMD2 (s500)` | 1 | 56 | 45 | 30 | 16 | 14 | 50 | 0.164 | 29.66 | 66.2 | 0.0322 |
+| `FM Teacher (8-NFE)` | 8 | 62 | 57 | 47 | 44 | 36 | 27 | 0.333 | 21.45 | 48.3 | 0.0189 |
+| `A0: SF-DMD (s750)` | 1 | 63 | 62 | 61 | 63 | 61 | 3 | **0.453** | **14.73** | 26.7 | **0.0160** |
+| `A0: SF-DMD (s1000)` | 1 | 62 | 62 | 62 | 64 | 62 | 2 | 0.442 | 15.49 | 23.3 | 0.0166 |
+| `A3: SGF+ (s750)` | 1 | 64 | 64 | 64 | 64 | 63 | 1 | 0.440 | 16.19 | 25.0 | 0.0169 |
+| `A3: SGF+ (s1000)` | 1 | **64** | **64** | **64** | **64** | **64** | **0** | 0.443 | 17.01 | 26.8 | 0.0169 |
+
+---
+
+## Diagnostic & Gallery Figures
+
+- Role-gradient conflict (`105.1 deg` attention / `96.2 deg` FFN at step 0) & 32-step / 64-step curves: `docs/world_sgf_plus.png`, `docs/a0_vs_a3_dashboard.png`, `docs/rollout64_extrapolation_dashboard.png`
+- Decoded RGB galleries at step 32 and step 64: `docs/a0_vs_a3_step32_rgb_gallery.png`, `docs/rollout64_step64_rgb_gallery.png`
+- Implementation bugs caught & fixed (`[0.02, 0.98]` teacher boundary clamp, `5:1` critic updates, `torch.autocast` `cache_enabled` + `no_grad` weight caching, and `bf16` / `K-V` variance / gradient-ratio pre-flight audit for anchored `SGF+`): `docs/teacher_ode_clamp_check.png`, `docs/dmd_root_cause_bugs.png`, `docs/autocast_bug_forensic_and_live_h4.png`, `docs/anchored_sgf_plus_preflight_audit.png`
+
+![SGF+ Role Conflict and Extrapolation Summary](docs/world_sgf_plus.png)
+
+![Step-64 Decoded RGB Extrapolation Gallery](docs/rollout64_step64_rgb_gallery.png)
+
+---
+
+## License
+
+Apache-2.0 (`LICENSE`). Third-party component attributions are listed in `THIRD_PARTY_NOTICES.md`.
