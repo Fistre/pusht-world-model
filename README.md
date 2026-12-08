@@ -1,10 +1,16 @@
 # PushT World-Model Pretraining & Rollout Distillation Ablations
 
-Code, evaluation scripts, CSV metrics, and figures for PushT world-model pretraining and 1-step autoregressive rollout distillation (`Wan2.1` `16×28×28` latents, `8`-layer `512`-d DiT).
+Code, evaluation scripts, CSV metrics, and figures for PushT world-model pretraining and 1-step autoregressive rollout distillation (`Wan2.1` `16×28×28` latents, `12`-layer `512`-d DiT).
 
 - **ModelScope Checkpoints (`15` weights across all stages):** [https://modelscope.cn/models/fistre/pusht-world-model](https://modelscope.cn/models/fistre/pusht-world-model)
 - **ModelScope Training & Evaluation Dataset:** [https://modelscope.cn/datasets/fistre/dreamer4-pusht-data](https://modelscope.cn/datasets/fistre/dreamer4-pusht-data)
 - **Companion Closed-Loop Imagination RL Repo:** [https://github.com/Fistre/dreamer4-pusht](https://github.com/Fistre/dreamer4-pusht)
+
+## 64-Step (`2×` Horizon) Blind Autoregressive World-Model Rollouts
+
+![64-step blind autoregressive world-model rollout comparing Simulator GT, TF-DMD2 (1-NFE), FM Teacher (8-NFE), A0 SF-DMD (1-NFE), A3 Unanchored SGF+ (1-NFE), and B2 GT-FM Anchored SGF+ (1-NFE)](docs/world_rollout_64step.gif)
+
+All models start from the same clean `Wan2.1` latent $z_0$ (`t = 0`) and roll out **64 blind autoregressive steps** (`2×` the 32-step training horizon) conditioned solely on the recorded continuous action sequence (orange contour = ground-truth simulator T-block). Single-frame Teacher-Forcing `TF-DMD2 (1-NFE)` fractures after `~20` steps (`14/64` intact at step 64, `0.164` Mask IoU), and even the `8-NFE` Flow-Matching teacher drifts in `2×` extrapolation (`36/64` intact, `0.333` IoU), whereas **Self-Forcing `SF-DMD` (`A0`)** and **Clean-Frame Encoder-Anchored `SGF+` (`B2: GT-FM Anchor`)** sustain sharp `1-NFE` T-block geometry and accurate pose all the way to step 64 (`62/64` intact, **`0.490` Mask IoU**).
 
 ---
 
