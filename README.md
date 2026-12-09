@@ -12,6 +12,12 @@ Code, evaluation scripts, CSV metrics, and figures for PushT world-model pretrai
 
 All models start from the same clean `Wan2.1` latent $z_0$ (`t = 0`) and roll out **64 blind autoregressive steps** (`2×` the 32-step training horizon) conditioned solely on the recorded continuous action sequence (orange contour = ground-truth simulator T-block). Single-frame Teacher-Forcing `TF-DMD2 (1-NFE)` fractures after `~20` steps (`14/64` intact at step 64, `0.164` Mask IoU), and even the `8-NFE` Flow-Matching teacher drifts in `2×` extrapolation (`36/64` intact, `0.333` IoU), whereas **Self-Forcing `SF-DMD` (`A0`)** and **Clean-Frame Encoder-Anchored `SGF+` (`B2: GT-FM Anchor`)** sustain sharp `1-NFE` T-block geometry and accurate pose all the way to step 64 (`62/64` intact, **`0.490` Mask IoU**).
 
+## Architecture: Role-Separated `SGF+` & Clean-Frame Encoder Anchoring
+
+![Autoregressive Wan2.1 latent rollout with role-separated context writer, 1-NFE denoiser, and clean-frame encoder anchoring](docs/architecture.png)
+
+<sub><i>Schematic visual grammar adapted from <a href="https://dino-wm.github.io/">DINO-WM</a> (<a href="https://arxiv.org/abs/2411.04983">Zhou et al., 2024</a>); standalone LaTeX/TikZ source: <a href="docs/architecture.tex">docs/architecture.tex</a>.</i></sub>
+
 ---
 
 ## Repository Layout

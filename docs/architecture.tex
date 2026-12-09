@@ -1,0 +1,214 @@
+% Architecture schematic for pusht-world-model (Role-Separated SGF+ & Clean-Frame Encoder Anchoring).
+% Visual grammar & latent-rollout schematic layout adapted from DINO-WM:
+%   Gaoyue Zhou, Hengkai Pan, Yann LeCun, Lerrel Pinto,
+%   "DINO-WM: World Models on Pre-trained Visual Features enable Zero-shot Planning",
+%   arXiv:2411.04983 (https://dino-wm.github.io/).
+\documentclass[tikz,border=10pt]{standalone}
+\usepackage[T1]{fontenc}
+\usepackage{helvet}
+\usepackage{amsmath,amssymb}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning,calc,fit,backgrounds,shapes.geometric}
+
+% Palette inspired by DINO-WM (Zhou et al., 2024)
+\definecolor{latentsky}{RGB}{231,244,254}
+\definecolor{ctxindigo}{RGB}{199,210,254}
+\definecolor{ctxdark}{RGB}{55,48,163}
+\definecolor{wmteal}{RGB}{149,177,186}
+\definecolor{wmtealdark}{RGB}{44,74,86}
+\definecolor{actamber}{RGB}{230,138,30}
+\definecolor{actfill}{RGB}{255,249,240}
+\definecolor{anchorgreen}{RGB}{209,250,229}
+\definecolor{anchorstroke}{RGB}{5,150,105}
+\definecolor{ink}{RGB}{30,35,42}
+\definecolor{muted}{RGB}{100,112,125}
+\definecolor{frameborder}{RGB}{156,163,175}
+\definecolor{targetgreen}{RGB}{134,239,172}
+\definecolor{blockslate}{RGB}{142,154,175}
+\definecolor{blockedge}{RGB}{88,100,120}
+\definecolor{pusherblue}{RGB}{59,130,246}
+\definecolor{cardbg}{RGB}{248,250,252}
+\definecolor{cardedge}{RGB}{203,213,225}
+
+% Helper macro: horizontal 8-square Wan2.1 latent patch strip
+\newcommand{\patchstrip}[4]{%
+  \foreach \i in {0,...,7} {%
+    \draw[draw=ink, line width=0.78pt, fill=white]
+      ({#1 + \i*0.25}, {#2 - 0.15}) rectangle ({#1 + (\i+1)*0.25}, {#2 + 0.15});
+  }%
+  \coordinate (#3_left)  at ({#1}, {#2});
+  \coordinate (#3_mid)   at ({#1 + 4*0.25}, {#2});
+  \coordinate (#3_right) at ({#1 + 8*0.25}, {#2});
+  \coordinate (#3_bot)   at ({#1 + 4*0.25}, {#2 - 0.15});
+  \node[font=\normalsize, text=ink, anchor=north] at ({#1 + 4*0.25}, {#2 - 0.21}) {#4};
+}
+
+% Helper macro: Role-separated SGF+ two-pass transition pair [\theta_c -> \theta_d]
+\newcommand{\sgfpair}[3]{%
+  \node[rectangle, fill=ctxindigo, draw=ctxdark!60, line width=0.65pt,
+        minimum width=0.46cm, minimum height=1.28cm, inner sep=0pt]
+    (#3_ctx) at ({#1 - 0.34}, {#2}) {\rotatebox{90}{\small\color{ctxdark}$\theta_c$}};
+  \node[rectangle, fill=wmteal, draw=wmtealdark!45, line width=0.65pt,
+        minimum width=0.46cm, minimum height=1.28cm, inner sep=0pt]
+    (#3_den) at ({#1 + 0.34}, {#2}) {\rotatebox{90}{\small\color{wmtealdark}$\theta_d$}};
+  \draw[-{Stealth[length=1.4mm,width=1.0mm]}, draw=ctxdark, line width=0.8pt]
+    (#3_ctx.east) -- (#3_den.west);
+  \node[font=\sffamily\fontsize{5.8}{6.5}\selectfont, text=ctxdark] at ({#1}, {#2 + 0.80}) {KV};
+  \node[font=\sffamily\fontsize{6.2}{7}\selectfont, text=wmtealdark] at ({#1 + 0.34}, {#2 - 0.84}) {1-NFE};
+}
+
+% Helper macro: PushT vector observation frame centered at (#1, #2)
+\newcommand{\pushtobs}[2]{%
+  \begin{scope}[shift={(#1,#2)}]
+    \draw[draw=frameborder!65, fill=white, line width=0.8pt] (-0.66, -0.58) rectangle (0.82, 0.90);
+    \draw[draw=frameborder, fill=white, line width=1.05pt] (-0.76, -0.68) rectangle (0.72, 0.80);
+    \begin{scope}[shift={(0.04,0.02)}, rotate=-38]
+      \fill[targetgreen] (-0.30, 0.10) rectangle (0.30, 0.24);
+      \fill[targetgreen] (-0.07, -0.32) rectangle (0.07, 0.11);
+    \end{scope}
+    \begin{scope}[shift={(-0.14,0.10)}, rotate=22]
+      \filldraw[fill=blockslate, draw=blockedge, line width=0.55pt] (-0.30, 0.10) rectangle (0.30, 0.24);
+      \filldraw[fill=blockslate, draw=blockedge, line width=0.55pt] (-0.07, -0.32) rectangle (0.07, 0.10);
+    \end{scope}
+    \filldraw[fill=pusherblue, draw=white, line width=0.4pt] (-0.02, 0.48) circle (0.085);
+  \end{scope}
+}
+
+% Helper macro: DINO-WM style uniform action circle with outer dashed orange ring
+\newcommand{\actionnode}[4]{%
+  \draw[draw=actamber, densely dashed, line width=1.3pt] (#1, #2) circle (0.58);
+  \draw[draw=ink, fill=white, line width=0.95pt] (#1, #2) circle (0.46);
+  \coordinate (#3_south) at (#1, {#2 - 0.46});
+  \node[font=\footnotesize, text=ink] at (#1, #2) {#4};
+}
+
+\begin{document}
+\sffamily
+\begin{tikzpicture}[
+  >=Stealth,
+  arr/.style={-{Stealth[length=2.2mm,width=1.6mm]}, draw=ink, line width=0.95pt},
+  amberarr/.style={-{Stealth[length=2.1mm,width=1.5mm]}, draw=actamber, line width=1.05pt}
+]
+
+  % ==========================================================================
+  % 1. Soft Sky-Blue Latent Rollout Container (DINO-WM signature backdrop)
+  % ==========================================================================
+  \fill[latentsky, rounded corners=16pt] (-0.55, -1.62) rectangle (19.65, 1.58);
+  \node[font=\sffamily\bfseries\footnotesize, text=wmtealdark, anchor=west]
+    at (-0.22, 1.26) {Autoregressive Wan2.1 Latent Rollout \normalfont\sffamily\scriptsize\color{muted}($z_k \in \mathbb{R}^{16\times 28\times 28}$ $\cdot$ 32-step Self-Forcing training $\rightarrow$ 64-step $2\times$ blind extrapolation)};
+
+  % ==========================================================================
+  % 2. Top-Left Observation o_0 & Frozen Wan2.1 VAE Trapezoid Encoder
+  % ==========================================================================
+  \pushtobs{0.96}{3.96}
+  \node[font=\large, text=ink, anchor=east] at (0.06, 3.96) {$o_0$};
+  \node[font=\sffamily\scriptsize, text=muted, align=right, anchor=east] at (0.06, 3.46) {initial\\[-1pt]RGB};
+
+  \draw[arr] (0.94, 3.20) -- (0.94, 2.74);
+
+  \filldraw[fill=white, draw=ink, line width=1.0pt]
+    (-0.04, 2.70) -- (1.92, 2.70) -- (1.60, 1.92) -- (0.28, 1.92) -- cycle;
+  \node[font=\sffamily\bfseries\footnotesize, text=ink] at (0.94, 2.41) {Wan2.1 VAE};
+  \node[font=\sffamily\scriptsize, text=muted] at (0.94, 2.12) {(frozen)};
+
+  \draw[arr] (0.94, 1.90) -- (0.94, 0.16);
+
+  % ==========================================================================
+  % 3. Latent Rollout Spine with Role-Separated [\theta_c -> \theta_d] Pairs
+  % ==========================================================================
+  \def\yspine{-0.04}
+
+  % Step 0: clean z_0
+  \patchstrip{0.02}{\yspine}{z0}{$z_0$}
+
+  % Pair 1: [\theta_c | \theta_d]
+  \sgfpair{3.05}{\yspine}{g1}
+  \draw[arr] ($(z0_right)+(0.10,0)$) -- (g1_ctx.west);
+
+  % Step 1: \hat{z}_1
+  \patchstrip{4.08}{\yspine}{z1}{$\hat{z}_1$}
+  \draw[arr] (g1_den.east) -- ($(z1_left)-(0.10,0)$);
+
+  % Pair 2: [\theta_c | \theta_d]
+  \sgfpair{7.11}{\yspine}{g2}
+  \draw[arr] ($(z1_right)+(0.10,0)$) -- (g2_ctx.west);
+
+  % Step 2: \hat{z}_2
+  \patchstrip{8.14}{\yspine}{z2}{$\hat{z}_2$}
+  \draw[arr] (g2_den.east) -- ($(z2_left)-(0.10,0)$);
+
+  % Ellipsis to step K (generous clearance before gK)
+  \draw[arr] ($(z2_right)+(0.12,0)$) -- (10.72, \yspine);
+  \node[font=\Large, text=muted] at (11.16, \yspine) {$\cdots$};
+  \node[font=\sffamily\scriptsize, text=muted] at (11.16, {\yspine - 0.44}) {$K \le 31$ / $64$};
+
+  % Pair K: [\theta_c | \theta_d]
+  \sgfpair{12.56}{\yspine}{gK}
+  \draw[arr] (11.62, \yspine) -- (gK_ctx.west);
+
+  % ==========================================================================
+  % 4. Clean-Frame Encoder Anchor Badge on \theta_c (straight downward links)
+  % ==========================================================================
+  \node[draw=anchorstroke!75, fill=anchorgreen!75, rounded corners=4pt, inner xsep=7pt, inner ysep=2.6pt,
+        font=\sffamily\scriptsize, text=anchorstroke!90!black] (ancpill) at (5.42, -1.24)
+    {\textbf{Clean-Frame Anchor $\mathcal{L}_{\mathrm{anchor}}(\theta_c)$:} locks $\theta_c(z_{\mathrm{clean}})$ to frozen Causal FM (\texttt{GT-FM} / \texttt{Func-FM} / \texttt{KV})};
+  \draw[-{Stealth[length=1.4mm,width=1.0mm]}, draw=anchorstroke, densely dashed, line width=0.8pt]
+    (g1_ctx.south) -- (g1_ctx.south |- ancpill.north);
+  \draw[-{Stealth[length=1.4mm,width=1.0mm]}, draw=anchorstroke, densely dashed, line width=0.8pt]
+    (g2_ctx.south) -- (g2_ctx.south |- ancpill.north);
+
+  % ==========================================================================
+  % 5. Right-End Dashed Orange Self-Forcing Pair-DMD Supervision Box
+  % ==========================================================================
+  \filldraw[fill=actfill, draw=actamber, dashed, line width=1.35pt, rounded corners=11pt]
+    (13.48, -1.42) rectangle (19.44, 1.04);
+  \node[font=\sffamily\bfseries\footnotesize, text=actamber] at (16.46, 0.76)
+    {Self-Forcing Pair-DMD + SGF+ Routing};
+  \node[font=\sffamily\fontsize{6.6}{8}\selectfont, text=ink] at (16.46, 0.43)
+    {$\delta = \tau\!\left(v_{\mathrm{real}}^{\mathrm{Bi\text{-}FM}}(\hat{z}_{K\!-\!1}, \hat{z}_K^\tau) - v_\psi^{\mathrm{fake}}(\hat{z}_{K\!-\!1}, \hat{z}_K^\tau)\right)$};
+
+  \patchstrip{15.46}{\yspine}{zK}{$\hat{z}_K$}
+  \draw[arr] (gK_den.east) -- ($(zK_left)-(0.12,0)$);
+
+  \node[font=\sffamily\fontsize{6.5}{8}\selectfont, text=muted] at (16.46, -1.12)
+    {Pass-2 KV grads update $(\theta_c, \theta_d)$ without role conflict};
+
+  % ==========================================================================
+  % 6. Recorded Action Sequence Pill & Dashed-Ringed Action Nodes Above Box
+  % ==========================================================================
+  \node[draw=actamber, fill=white, line width=1.45pt, rounded corners=10pt,
+        inner xsep=14pt, inner ysep=7pt, align=center] (actpill) at (9.45, 4.06)
+    {\textbf{\small\color{actamber}Offline Trajectory Actions $a_0, a_1, \dots, a_{K-1}$ condition only Denoiser $\theta_d$}\\[2pt]
+     \scriptsize\color{muted}Context writer $\theta_c$ encodes clean $\hat{z}_k$ at $t{=}0$ (\emph{no action}) $\cdot$ 1-NFE denoiser $\theta_d(\mathrm{KV}, \epsilon_k, a_k)$ predicts $\hat{z}_{k+1}$};
+
+  \actionnode{3.18}{2.44}{act0}{$a_0$}
+  \actionnode{7.24}{2.44}{act1}{$a_1$}
+  \node[font=\Large, text=actamber] at (9.85, 2.44) {$\cdots$};
+  \actionnode{12.68}{2.44}{actK}{\scriptsize $a_{K\!-\!1}$}
+
+  \draw[amberarr] ($(actpill.south west)+(0.45,0)$) -- (3.38, 2.98);
+  \draw[amberarr] ($(actpill.south)-(1.95,0)$) -- (7.28, 3.01);
+  \draw[amberarr] ($(actpill.south east)-(1.85,0)$) -- (12.56, 3.00);
+
+  % Actions curve ONLY into \theta_d (right half of each pair!)
+  \draw[arr] (act0_south) to[out=-86, in=110] (g1_den.north);
+  \draw[arr] (act1_south) to[out=-86, in=110] (g2_den.north);
+  \draw[arr] (actK_south) to[out=-86, in=110] (gK_den.north);
+
+  % ==========================================================================
+  % 7. Bottom Summary Cards (Matched 3-line height)
+  % ==========================================================================
+  \node[draw=cardedge, fill=cardbg, line width=0.85pt, rounded corners=8pt,
+        minimum height=1.22cm, inner xsep=10pt, inner ysep=6pt, text width=9.38cm, align=left, anchor=north west]
+    at (-0.55, -1.84)
+    {\textbf{\scriptsize\color{ctxdark}1. Role-Separated SGF+ (Resolving $105.1^\circ$ Attn / $96.2^\circ$ FFN Conflict)}\\[2pt]
+     \scriptsize\color{muted}Sharing one DiT across clean K/V writing ($t{=}0$) and 1-step denoising ($t{=}0.98$) pits orthogonal gradients; splitting $(\theta_c, \theta_d)$ keeps \textbf{64/64} T-blocks intact.};
+
+  \node[draw=cardedge, fill=cardbg, line width=0.85pt, rounded corners=8pt,
+        minimum height=1.22cm, inner xsep=10pt, inner ysep=6pt, text width=9.38cm, align=left, anchor=north east]
+    at (19.65, -1.84)
+    {\textbf{\scriptsize\color{anchorstroke!90!black}2. Clean-Frame Encoder Anchoring (Eliminating $2\times$-Horizon Pose Drift)}\\[2pt]
+     \scriptsize\color{muted}Unanchored $\theta_c$ drifts $4.2\times$ on clean frames; \texttt{B2 GT-FM} / \texttt{B3 Func-FM} anchoring ($\|\nabla \mathcal{L}_{\mathrm{anc}}\| \le 0.5\|\nabla \mathcal{L}_{\mathrm{sgf}}\|$) lifts 64-step Mask IoU to \textbf{0.490--0.500}.};
+
+\end{tikzpicture}
+\end{document}
